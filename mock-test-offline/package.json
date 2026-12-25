@@ -1,7 +1,7 @@
 {
   "name": "jkssb-ahto-mock-test",
   "productName": "JKSSB Mock Test",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Offline JKSSB AHTO Mock Test Software (560 MCQs, Timer, -0.25 Negative Marking, Leaderboard)",
   "main": "main.js",
   "scripts": {
