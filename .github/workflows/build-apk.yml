@@ -43,26 +43,95 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Build Debug APK
+      - name: Generate Android app icon and splash screen
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#4F6F5E' --splashBackgroundColor '#FAF7F2'
+
+      - name: Bump versionCode and versionName
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          VERSION_CODE=$((10 + ${{ github.run_number }}))
+          echo "Setting versionName=${APP_VERSION}, versionCode=${VERSION_CODE}"
+          sed -i "s/versionCode [0-9]\+/versionCode ${VERSION_CODE}/" android/app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${APP_VERSION}\"/" android/app/build.gradle
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+
+      - name: Check signing secrets
+        id: check_sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing secrets not set yet — building debug APK. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD in GitHub Secrets for a permanent signed release APK."
+          fi
+
+      - name: Configure Gradle release signing
+        if: steps.check_sign.outputs.has_signing == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          cat >> android/app/build.gradle <<EOF
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("release.keystore")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+      - name: Build Signed Release APK
+        if: steps.check_sign.outputs.has_signing == 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/JKSSB-Mock-Test.apk
+
+      - name: Build Debug APK (fallback until secrets are added)
+        if: steps.check_sign.outputs.has_signing != 'true'
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          mkdir -p app/build/outputs/apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/JKSSB-Mock-Test.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: JKSSB-Mock-Test-APK
-          path: mock-test-android/android/app/build/outputs/apk/debug/app-debug.apk
+          path: mock-test-android/android/app/build/outputs/apk/JKSSB-Mock-Test.apk
           retention-days: 30
-
-      - name: Copy APK with clean name
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/JKSSB-Mock-Test.apk
 
       - name: Publish direct APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "JKSSB Mock Test APK (Latest)"
-          body: "Direct download for the offline JKSSB AHTO Mock Test Android app (560 MCQs, timer, -0.25 negative marking, leaderboard)."
-          files: mock-test-android/android/app/build/outputs/apk/debug/JKSSB-Mock-Test.apk
+          name: "JKSSB Mock Test v${{ env.APP_VERSION }} (Build ${{ env.VERSION_CODE }})"
+          body: "Offline JKSSB AHTO Mock Test Android app (560 MCQs, Full Mock 120 Qs, Subject/Topic tests, Quick 20, -0.25 negative marking, progress & bookmarks)."
+          files: mock-test-android/android/app/build/outputs/apk/JKSSB-Mock-Test.apk

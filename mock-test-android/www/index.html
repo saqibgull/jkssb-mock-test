@@ -2,424 +2,54 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JKSSB AHTO Mock Test (Offline)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#4F6F5E" />
+  <title>JKSSB AHTO Mock Test</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">JKSSB Mock Test <span class="badge" style="background:#eef2ff;color:#3730a3;">v1.1.0</span> <span class="badge" style="background:#dcfce7;color:#166534;">Offline</span></div>
-    <nav class="nav-links">
-      <a href="#" id="homeLink" class="active">Take Test</a>
-    </nav>
+    <button class="brand-btn" id="brandBtn" type="button" aria-label="Go to Home">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-text">JKSSB Mock Test</span>
+      <span class="version-pill" id="versionPill">v2.0.0</span>
+    </button>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="themeToggleBtn" type="button" title="Toggle dark mode" aria-label="Toggle dark mode">🌙</button>
+      <button class="icon-btn" id="aboutBtn" type="button" title="About" aria-label="About">ⓘ</button>
+    </div>
   </header>
 
-  <main class="container">
-    <h1>Mock Test</h1>
-    <p class="subtitle">100% offline version &mdash; 560 JKSSB AHTO questions bundled directly inside. Scores save on this device.</p>
-
-    <div id="app">Loading questions...</div>
+  <main class="container" id="app">
+    <div class="card">Loading questions...</div>
   </main>
 
+  <!-- Custom Confirm Modal -->
+  <div class="modal-backdrop hidden" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-card">
+      <h3 id="confirmTitle">Confirm</h3>
+      <p class="muted" id="confirmMessage"></p>
+      <div class="modal-actions">
+        <button class="btn btn-soft" id="confirmCancelBtn" type="button">Cancel</button>
+        <button class="btn btn-primary" id="confirmOkBtn" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Question Palette Modal -->
+  <div class="modal-backdrop hidden" id="paletteModal" role="dialog" aria-modal="true" aria-labelledby="paletteTitle">
+    <div class="modal-card palette-modal">
+      <div class="row-between" style="margin-bottom: 12px;">
+        <h3 id="paletteTitle" style="margin: 0;">Question Palette</h3>
+        <button class="icon-btn" id="closePaletteBtn" type="button" aria-label="Close palette">✕</button>
+      </div>
+      <div class="palette-legend" id="paletteLegend"></div>
+      <div class="palette-grid" id="paletteGrid"></div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
   <script src="questions-data.js"></script>
-  <script>
-    const STORAGE_KEY = "jkssb_offline_attempts_v1";
-    const app = document.getElementById("app");
-    const allQuestions = Array.isArray(window.MOCK_QUESTIONS) ? window.MOCK_QUESTIONS : [];
-
-    let availableTests = [];
-    let selectedSubject = "";
-    let selectedTopic = "__ALL__";
-    let studentName = "";
-    let negativeMarking = true;
-    let currentQuestions = [];
-    let timerInterval = null;
-    let remainingSeconds = 0;
-    let isSubmitting = false;
-
-    document.getElementById("homeLink").addEventListener("click", (e) => {
-      e.preventDefault();
-      loadTests();
-    });
-
-    function buildTestsIndex() {
-      const subjectMap = new Map();
-      for (const q of allQuestions) {
-        const subject = q.subject || "General";
-        const topic = q.topic || "General";
-        if (!subjectMap.has(subject)) {
-          subjectMap.set(subject, { name: subject, count: 0, topicsMap: new Map() });
-        }
-        const entry = subjectMap.get(subject);
-        entry.count++;
-        entry.topicsMap.set(topic, (entry.topicsMap.get(topic) || 0) + 1);
-      }
-      return Array.from(subjectMap.values()).map((entry) => ({
-        name: entry.name,
-        count: entry.count,
-        topics: Array.from(entry.topicsMap.entries()).map(([name, count]) => ({ name, count })),
-      }));
-    }
-
-    function readAttempts() {
-      try {
-        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-        return Array.isArray(parsed) ? parsed : [];
-      } catch {
-        return [];
-      }
-    }
-
-    function saveAttempt(attempt) {
-      const attempts = readAttempts();
-      attempts.push(attempt);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(attempts));
-    }
-
-    function stopTimer() {
-      if (timerInterval !== null) {
-        clearInterval(timerInterval);
-        timerInterval = null;
-      }
-    }
-
-    function formatTime(totalSeconds) {
-      const mins = Math.floor(totalSeconds / 60);
-      const secs = totalSeconds % 60;
-      return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-    }
-
-    function loadTests() {
-      stopTimer();
-      isSubmitting = false;
-      availableTests = buildTestsIndex();
-
-      if (availableTests.length === 0) {
-        app.innerHTML = `<div class="card"><p>No questions found in <code>questions-data.js</code>.</p></div>`;
-        return;
-      }
-
-      if (!selectedSubject || !availableTests.some((t) => t.name === selectedSubject)) {
-        selectedSubject = availableTests[0].name;
-      }
-      renderStartScreen();
-    }
-
-    function buildTopicOptions(subjectName) {
-      const test = availableTests.find((t) => t.name === subjectName);
-      if (!test) return `<option value="__ALL__">All Topics</option>`;
-      const allOpt = `<option value="__ALL__" ${selectedTopic === "__ALL__" ? "selected" : ""}>All Topics (${test.count} questions)</option>`;
-      const topicOpts = (test.topics || [])
-        .map(
-          (tp) =>
-            `<option value="${escapeHtml(tp.name)}" ${selectedTopic === tp.name ? "selected" : ""}>${escapeHtml(tp.name)} (${tp.count} questions)</option>`
-        )
-        .join("");
-      return allOpt + topicOpts;
-    }
-
-    function renderStartScreen() {
-      const optionsHtml = availableTests
-        .map(
-          (t) =>
-            `<option value="${escapeHtml(t.name)}" ${t.name === selectedSubject ? "selected" : ""}>${escapeHtml(t.name)} (${t.count} questions)</option>`
-        )
-        .join("");
-
-      app.innerHTML = `
-        <div class="card">
-          <h2>Choose your mock test</h2>
-          <p class="muted">Pick a subject, optionally filter by a single topic, and set your time limit. When time hits <code>00:00</code>, your test will auto-submit.</p>
-
-          <label class="field-label" for="studentNameInput">Your Name (for Leaderboard)</label>
-          <input type="text" id="studentNameInput" placeholder="e.g., Aamir" value="${escapeHtml(studentName)}" />
-
-          <label class="field-label" for="subjectSelect">Test / Subject</label>
-          <select id="subjectSelect">${optionsHtml}</select>
-
-          <label class="field-label" for="topicSelect">Topic (optional filter)</label>
-          <select id="topicSelect">${buildTopicOptions(selectedSubject)}</select>
-
-          <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:0.92rem;cursor:pointer;">
-            <input type="checkbox" id="negMarkCheck" ${negativeMarking ? "checked" : ""} />
-            Enable JKSSB Negative Marking (<strong>+1</strong> right, <strong>-0.25</strong> wrong, <strong>0</strong> skipped)
-          </label>
-
-          <div class="start-row">
-            <label for="durationSelect" style="font-weight:600;">Time limit:</label>
-            <select id="durationSelect">
-              <option value="60">1 minute</option>
-              <option value="120" selected>2 minutes</option>
-              <option value="300">5 minutes</option>
-              <option value="600">10 minutes</option>
-              <option value="1800">30 minutes</option>
-              <option value="3600">60 minutes</option>
-            </select>
-            <button class="btn" id="startBtn">Start Test</button>
-          </div>
-        </div>
-        <div id="leaderboardBox"></div>
-      `;
-
-      const subjectSelect = document.getElementById("subjectSelect");
-      const topicSelect = document.getElementById("topicSelect");
-
-      subjectSelect.addEventListener("change", () => {
-        selectedSubject = subjectSelect.value;
-        selectedTopic = "__ALL__";
-        topicSelect.innerHTML = buildTopicOptions(selectedSubject);
-      });
-
-      document.getElementById("startBtn").addEventListener("click", () => {
-        studentName = document.getElementById("studentNameInput").value.trim();
-        negativeMarking = document.getElementById("negMarkCheck").checked;
-        selectedSubject = subjectSelect.value;
-        selectedTopic = topicSelect.value;
-        const seconds = Number(document.getElementById("durationSelect").value);
-        startTest(selectedSubject, selectedTopic, seconds);
-      });
-
-      renderLeaderboard();
-    }
-
-    function renderLeaderboard() {
-      const box = document.getElementById("leaderboardBox");
-      if (!box) return;
-      const attempts = readAttempts();
-      if (attempts.length === 0) {
-        box.innerHTML = `<div class="card"><h2>Leaderboard &amp; Recent History</h2><p class="muted" style="margin:0;">No attempts yet. Finish a test to save your score on this device!</p></div>`;
-        return;
-      }
-
-      const leaderboard = [...attempts]
-        .sort((a, b) => b.percentage - a.percentage || b.marks - a.marks || b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 10);
-      const recent = [...attempts]
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 10);
-
-      const rows = (items) =>
-        items
-          .map((a, i) => {
-            const label = a.topic && a.topic !== "__ALL__" ? a.topic : a.subject;
-            const dateStr = new Date(a.createdAt).toLocaleString();
-            return `
-              <div style="border-top:1px solid #e5e7eb;padding:8px 0;display:flex;justify-content:space-between;gap:12px;font-size:0.9rem;">
-                <div>
-                  <strong>#${i + 1} ${escapeHtml(a.studentName)}</strong>
-                  <div class="muted" style="font-size:0.8rem;">${escapeHtml(label)} &middot; ${dateStr}${a.negativeMarking ? " &middot; -0.25 mode" : ""}</div>
-                </div>
-                <div style="text-align:right;white-space:nowrap;">
-                  <strong>${a.marks} / ${a.total}</strong>
-                  <div class="muted" style="font-size:0.8rem;">${a.percentage}% (${a.correct}✓ ${a.wrong}✗ ${a.unanswered}–)</div>
-                </div>
-              </div>`;
-          })
-          .join("");
-
-      box.innerHTML = `
-        <div class="card">
-          <div class="row-between">
-            <h2 style="margin:0;">Top Scores (Leaderboard)</h2>
-            <button class="btn btn-danger" id="clearHistoryBtn">Clear History</button>
-          </div>
-          <div style="margin-top:10px;">${rows(leaderboard)}</div>
-        </div>
-        <div class="card">
-          <h2>Recent Attempts (${attempts.length})</h2>
-          ${rows(recent)}
-        </div>
-      `;
-
-      document.getElementById("clearHistoryBtn").addEventListener("click", () => {
-        localStorage.removeItem(STORAGE_KEY);
-        renderLeaderboard();
-      });
-    }
-
-    // Helper: Fisher-Yates shuffle so every new test gets a fresh random order
-    function shuffleArray(items) {
-      const copy = [...items];
-      for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
-      }
-      return copy;
-    }
-
-    function startTest(subject, topic, durationSeconds) {
-      const filtered = allQuestions.filter((q) => {
-        if (subject && subject !== "__ALL__" && q.subject !== subject) return false;
-        if (topic && topic !== "__ALL__" && q.topic !== topic) return false;
-        return true;
-      });
-      currentQuestions = shuffleArray(filtered);
-      if (currentQuestions.length === 0) {
-        app.innerHTML = `<div class="card"><p>No questions found.</p><button class="btn" id="backBtn">Back</button></div>`;
-        document.getElementById("backBtn").addEventListener("click", loadTests);
-        return;
-      }
-      renderForm(subject, topic, durationSeconds);
-    }
-
-    function renderForm(subject, topic, durationSeconds) {
-      remainingSeconds = durationSeconds;
-      const activeLabel = topic && topic !== "__ALL__" ? topic : subject;
-
-      const timerBar = document.createElement("div");
-      timerBar.className = "timer-bar";
-      timerBar.innerHTML = `
-        <span style="font-weight:600;">${escapeHtml(activeLabel)} &middot; ${currentQuestions.length} Qs</span>
-        <span class="timer-display" id="timerDisplay">${formatTime(remainingSeconds)}</span>
-      `;
-
-      const form = document.createElement("form");
-      form.id = "testForm";
-
-      currentQuestions.forEach((q, idx) => {
-        const card = document.createElement("div");
-        card.className = "card";
-        const optionsHtml = q.options
-          .map(
-            (opt, optIdx) => `
-            <label class="option-label">
-              <input type="radio" name="${escapeHtml(q.id)}" value="${optIdx}" />
-              <span>${String.fromCharCode(65 + optIdx)}. ${escapeHtml(opt)}</span>
-            </label>`
-          )
-          .join("");
-        card.innerHTML = `
-          <p class="question-title">${idx + 1}. ${escapeHtml(q.question)}</p>
-          ${optionsHtml}
-        `;
-        form.appendChild(card);
-      });
-
-      const submitBtn = document.createElement("button");
-      submitBtn.type = "submit";
-      submitBtn.className = "btn";
-      submitBtn.textContent = "Submit Test";
-      form.appendChild(submitBtn);
-
-      form.addEventListener("submit", (e) => {
-        e.preventDefault();
-        submitTest(false);
-      });
-
-      app.innerHTML = "";
-      app.appendChild(timerBar);
-      app.appendChild(form);
-
-      const timerDisplay = document.getElementById("timerDisplay");
-      timerInterval = setInterval(() => {
-        remainingSeconds--;
-        timerDisplay.textContent = formatTime(Math.max(remainingSeconds, 0));
-        if (remainingSeconds <= 30) timerBar.classList.add("timer-warning");
-        if (remainingSeconds <= 0) {
-          stopTimer();
-          submitTest(true);
-        }
-      }, 1000);
-    }
-
-    function submitTest(autoSubmitted) {
-      if (isSubmitting) return;
-      isSubmitting = true;
-      stopTimer();
-
-      const form = document.getElementById("testForm");
-      const userAnswers = {};
-      if (form) {
-        const formData = new FormData(form);
-        for (const [qId, val] of formData.entries()) userAnswers[qId] = Number(val);
-      }
-
-      const penalty = negativeMarking ? 0.25 : 0;
-      let correct = 0, wrong = 0, unanswered = 0;
-
-      const results = currentQuestions.map((q) => {
-        const hasSelection = Object.prototype.hasOwnProperty.call(userAnswers, q.id);
-        const selectedIndex = hasSelection ? userAnswers[q.id] : -1;
-        const isUnanswered = selectedIndex < 0;
-        const isCorrect = !isUnanswered && selectedIndex === q.answerIndex;
-        if (isUnanswered) unanswered++;
-        else if (isCorrect) correct++;
-        else wrong++;
-
-        return { ...q, selectedIndex, isUnanswered, isCorrect };
-      });
-
-      const total = currentQuestions.length;
-      const marks = Math.round((correct - wrong * penalty) * 100) / 100;
-      const percentage = total ? Math.round((marks / total) * 1000) / 10 : 0;
-
-      const attempt = {
-        id: "a-" + Date.now(),
-        studentName: studentName || "Anonymous",
-        subject: selectedSubject,
-        topic: selectedTopic,
-        correct, wrong, unanswered, total, marks, negativeMarking, percentage,
-        createdAt: new Date().toISOString(),
-      };
-      saveAttempt(attempt);
-      renderResults({ ...attempt, results }, autoSubmitted);
-    }
-
-    function renderResults(data, autoSubmitted) {
-      const activeLabel = selectedTopic && selectedTopic !== "__ALL__" ? selectedTopic : selectedSubject;
-      const modeText = data.negativeMarking ? "JKSSB -0.25 negative marking" : "No negative marking";
-      const statusText = autoSubmitted
-        ? `Time's up! Auto-submitted · ${modeText}`
-        : `${escapeHtml(activeLabel)} · ${modeText}`;
-
-      const reviewCards = data.results
-        .map((item, idx) => {
-          const userPick =
-            item.selectedIndex >= 0
-              ? `${String.fromCharCode(65 + item.selectedIndex)}. ${escapeHtml(item.options[item.selectedIndex])}`
-              : "Not answered";
-          const correctPick = `${String.fromCharCode(65 + item.answerIndex)}. ${escapeHtml(item.options[item.answerIndex])}`;
-          const badgeClass = item.isCorrect ? "badge-ok" : item.isUnanswered ? "" : "badge-bad";
-          const badgeStyle = item.isUnanswered ? 'style="background:#e5e7eb;color:#374151;"' : "";
-          const badgeText = item.isCorrect ? "Correct (+1)" : item.isUnanswered ? "Skipped (0)" : `Wrong (${data.negativeMarking ? "-0.25" : "0"})`;
-
-          return `
-            <div class="card ${item.isCorrect ? "result-correct" : item.isUnanswered ? "" : "result-wrong"}">
-              <p class="question-title">
-                ${idx + 1}. ${escapeHtml(item.question)}
-                <span class="badge ${badgeClass}" ${badgeStyle}>${badgeText}</span>
-              </p>
-              <p style="margin:4px 0;"><strong>Your answer:</strong> ${userPick}</p>
-              <p style="margin:4px 0;"><strong>Correct answer:</strong> ${correctPick}</p>
-              ${item.explanation ? `<div class="explanation"><strong>Explanation:</strong> ${escapeHtml(item.explanation)}</div>` : ""}
-            </div>`;
-        })
-        .join("");
-
-      app.innerHTML = `
-        <div class="score-box">
-          <div class="score-number">${data.marks} / ${data.total} (${data.percentage}%)</div>
-          <p style="margin:6px 0;font-weight:600;">${data.correct} Correct &nbsp;&middot;&nbsp; ${data.wrong} Wrong &nbsp;&middot;&nbsp; ${data.unanswered} Skipped</p>
-          <p class="muted" style="margin:4px 0 14px;">${statusText}</p>
-          <button class="btn" id="retakeBtn">Choose / Retake Test</button>
-        </div>
-        ${reviewCards}
-      `;
-
-      document.getElementById("retakeBtn").addEventListener("click", loadTests);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-
-    function escapeHtml(text) {
-      return String(text)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
-    }
-
-    loadTests();
-  </script>
+  <script src="app.js"></script>
 </body>
 </html>

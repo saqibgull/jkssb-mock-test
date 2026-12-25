@@ -4,7 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const PORT = 3000;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = path.join(__dirname, "data");
 const QUESTIONS_FILE = path.join(DATA_DIR, "questions.json");
@@ -18,6 +18,7 @@ function hashText(text) {
 }
 
 function isValidPassword(input) {
+  if (!ADMIN_PASSWORD) return false;
   const expected = hashText(ADMIN_PASSWORD);
   const actual = hashText(input || "");
   return crypto.timingSafeEqual(expected, actual);
@@ -335,6 +336,9 @@ const server = http.createServer(async (req, res) => {
 
     // 4. ADMIN AUTH: Login, Logout, and Session Check
     if (method === "POST" && pathname === "/api/admin/login") {
+      if (!ADMIN_PASSWORD) {
+        return sendJson(res, 503, { error: "Admin login is disabled. Set the ADMIN_PASSWORD environment variable and restart the server." });
+      }
       const body = await readBody(req);
       if (!isValidPassword(body.password)) {
         return sendJson(res, 401, { error: "Incorrect password." });
@@ -509,7 +513,7 @@ server.listen(PORT, () => {
   console.log(`Mock Test App running at:`);
   console.log(`  Student view: http://localhost:${PORT}`);
   console.log(`  Admin view:   http://localhost:${PORT}/admin`);
-  if (!process.env.ADMIN_PASSWORD) {
-    console.log(`  Admin password (default): ${ADMIN_PASSWORD}  (set ADMIN_PASSWORD env var to change)`);
+  if (!ADMIN_PASSWORD) {
+    console.log(`  Admin login DISABLED: set ADMIN_PASSWORD env var to enable /admin.`);
   }
 });

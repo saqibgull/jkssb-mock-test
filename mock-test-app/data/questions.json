@@ -2829,10 +2829,10 @@
       "Ganges",
       "Brahmaputra",
       "Yamuna",
-      "Godavari (Correct: Kosi)"
+      "Kosi"
     ],
     "answerIndex": 3,
-    "explanation": "Kosi (None of the above in printed options)"
+    "explanation": "The Kosi River is known as the 'Sorrow of Bihar' because of its frequent floods."
   },
   {
     "id": "ga-1.9-08",
@@ -5724,10 +5724,10 @@
       "An",
       "The",
       "Some",
-      "No article needed"
+      "A"
     ],
     "answerIndex": 2,
-    "explanation": "Some / D) No article needed (both accepted)"
+    "explanation": "Use 'Some' with the uncountable noun 'assistance'."
   },
   {
     "id": "eng-2.7-06",
@@ -5892,7 +5892,7 @@
       "previously gone unnoticed"
     ],
     "answerIndex": 0,
-    "explanation": "A / No Error (Check official key for typos)"
+    "explanation": "Flagged in source bank: no grammatical error in printed sentence; official key listed A."
   },
   {
     "id": "eng-2.9-05",
