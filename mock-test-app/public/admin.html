@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mock Test - Admin Panel</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Mock Test App</div>
+    <nav class="nav-links">
+      <a href="/">Take Test</a>
+      <a href="/admin" class="active">Admin (Upload Questions)</a>
+      <button id="logoutBtn" class="btn btn-secondary" style="display:none;padding:6px 12px;font-size:0.88rem;">Log Out</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>Admin Panel</h1>
+    <p class="subtitle">Upload questions one by one, or bulk upload a CSV exported from Excel / Google Sheets.</p>
+
+    <!-- Login Gate (shown until authenticated) -->
+    <section class="card" id="loginCard">
+      <h2>Admin Login</h2>
+      <p class="muted">Enter the admin password to view answers, upload questions, or delete questions.</p>
+      <form id="loginForm" style="max-width:340px;">
+        <label class="field-label" for="adminPassword">Password</label>
+        <input type="password" id="adminPassword" placeholder="Enter admin password" required />
+        <div style="margin-top:14px;">
+          <button type="submit" class="btn">Log In</button>
+        </div>
+      </form>
+      <div id="loginStatus"></div>
+    </section>
+
+    <div id="adminContent" style="display:none;">
+
+    <!-- Option 1: Bulk CSV Upload -->
+    <section class="card">
+      <h2>1. Bulk Upload (CSV)</h2>
+      <p class="muted">Columns: <code>question,optionA,optionB,optionC,optionD,answer,explanation</code> (answer can be A/B/C/D or 1/2/3/4)</p>
+      <div class="code-sample">question,optionA,optionB,optionC,optionD,answer,explanation
+What is 2 + 2?,3,4,5,6,B,Two plus two equals four.
+Capital of India?,Mumbai,Delhi,Kolkata,Chennai,B,New Delhi is the capital of India.</div>
+
+      <label class="field-label" for="csvSubject">Test / Subject Name</label>
+      <input type="text" id="csvSubject" placeholder="e.g., Physics, Math, GK, Mock Test 1" value="General" />
+
+      <label class="field-label" for="csvFile">Choose a .csv file (optional)</label>
+      <input type="file" id="csvFile" accept=".csv,text/csv" />
+
+      <label class="field-label" for="csvText">Or paste CSV lines directly</label>
+      <textarea id="csvText" placeholder="Paste CSV rows here..."></textarea>
+
+      <label style="display:flex;align-items:center;gap:8px;margin:10px 0 14px;font-size:0.9rem;">
+        <input type="checkbox" id="replaceCheckbox" />
+        Replace all existing questions (otherwise new questions are added at the end)
+      </label>
+
+      <button class="btn" id="uploadCsvBtn">Upload CSV</button>
+      <div id="csvStatus"></div>
+    </section>
+
+    <!-- Option 2: Add One Question -->
+    <section class="card">
+      <h2>2. Add a Single Question</h2>
+      <form id="singleForm">
+        <label class="field-label" for="qSubject">Test / Subject Name</label>
+        <input type="text" id="qSubject" placeholder="e.g., Physics, Math, GK" value="General" required />
+
+        <label class="field-label" for="qText">Question</label>
+        <input type="text" id="qText" placeholder="Enter your question..." required />
+
+        <div class="grid-2">
+          <div>
+            <label class="field-label" for="optA">Option A</label>
+            <input type="text" id="optA" required />
+          </div>
+          <div>
+            <label class="field-label" for="optB">Option B</label>
+            <input type="text" id="optB" required />
+          </div>
+          <div>
+            <label class="field-label" for="optC">Option C</label>
+            <input type="text" id="optC" required />
+          </div>
+          <div>
+            <label class="field-label" for="optD">Option D</label>
+            <input type="text" id="optD" required />
+          </div>
+        </div>
+
+        <label class="field-label" for="correctAns">Correct Answer</label>
+        <select id="correctAns">
+          <option value="0">Option A</option>
+          <option value="1">Option B</option>
+          <option value="2">Option C</option>
+          <option value="3">Option D</option>
+        </select>
+
+        <label class="field-label" for="qExp">Explanation (optional)</label>
+        <input type="text" id="qExp" placeholder="Shown to the student after submitting" />
+
+        <div style="margin-top:14px;">
+          <button type="submit" class="btn">Add Question</button>
+        </div>
+      </form>
+      <div id="singleStatus"></div>
+    </section>
+
+    <!-- Saved Questions List -->
+    <section class="card">
+      <div class="row-between">
+        <h2 style="margin:0;">Saved Questions (<span id="count">0</span>)</h2>
+        <a href="/" class="btn btn-secondary" style="text-decoration:none;">Preview Test</a>
+      </div>
+      <div id="questionsList" style="margin-top:14px;">Loading...</div>
+    </section>
+    </div>
+  </main>
+
+  <script>
+    const loginCard = document.getElementById("loginCard");
+    const adminContent = document.getElementById("adminContent");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const loginStatus = document.getElementById("loginStatus");
+    const countEl = document.getElementById("count");
+    const listEl = document.getElementById("questionsList");
+    const csvFileInput = document.getElementById("csvFile");
+    const csvTextInput = document.getElementById("csvText");
+    const csvStatus = document.getElementById("csvStatus");
+    const singleStatus = document.getElementById("singleStatus");
+
+    function setLoggedIn(isLoggedIn) {
+      loginCard.style.display = isLoggedIn ? "none" : "block";
+      adminContent.style.display = isLoggedIn ? "block" : "none";
+      logoutBtn.style.display = isLoggedIn ? "inline-block" : "none";
+      if (isLoggedIn) loadQuestions();
+    }
+
+    async function checkSession() {
+      const res = await fetch("/api/admin/me");
+      const data = await res.json();
+      setLoggedIn(Boolean(data.authenticated));
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      loginStatus.innerHTML = "";
+      const password = document.getElementById("adminPassword").value;
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        loginStatus.innerHTML = `<div class="status-msg status-err">${escapeHtml(data.error || "Login failed.")}</div>`;
+        return;
+      }
+      e.target.reset();
+      setLoggedIn(true);
+    });
+
+    logoutBtn.addEventListener("click", async () => {
+      await fetch("/api/admin/logout", { method: "POST" });
+      setLoggedIn(false);
+    });
+
+    csvFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      csvTextInput.value = await file.text();
+    });
+
+    document.getElementById("uploadCsvBtn").addEventListener("click", async () => {
+      csvStatus.innerHTML = "";
+      const csv = csvTextInput.value.trim();
+      const subject = document.getElementById("csvSubject").value.trim() || "General";
+      const replace = document.getElementById("replaceCheckbox").checked;
+
+      const res = await fetch("/api/admin/upload-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject, csv, replace }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        const extra = (data.errors || []).join(" | ");
+        csvStatus.innerHTML = `<div class="status-msg status-err">${escapeHtml(data.error)} ${escapeHtml(extra)}</div>`;
+        return;
+      }
+
+      const warn = (data.errors || []).length ? ` (Skipped ${data.errors.length} invalid row(s))` : "";
+      csvStatus.innerHTML = `<div class="status-msg status-ok">Uploaded ${data.addedCount} question(s)! Total saved: ${data.totalCount}.${escapeHtml(warn)}</div>`;
+      loadQuestions();
+    });
+
+    document.getElementById("singleForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      singleStatus.innerHTML = "";
+
+      const payload = {
+        subject: document.getElementById("qSubject").value.trim() || "General",
+        question: document.getElementById("qText").value,
+        options: [
+          document.getElementById("optA").value,
+          document.getElementById("optB").value,
+          document.getElementById("optC").value,
+          document.getElementById("optD").value,
+        ],
+        answerIndex: Number(document.getElementById("correctAns").value),
+        explanation: document.getElementById("qExp").value,
+      };
+
+      const res = await fetch("/api/admin/questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        singleStatus.innerHTML = `<div class="status-msg status-err">${escapeHtml(data.error)}</div>`;
+        return;
+      }
+
+      e.target.reset();
+      singleStatus.innerHTML = `<div class="status-msg status-ok">Question saved!</div>`;
+      loadQuestions();
+    });
+
+    async function loadQuestions() {
+      const res = await fetch("/api/admin/questions");
+      if (res.status === 401) {
+        setLoggedIn(false);
+        return;
+      }
+      const data = await res.json();
+      const questions = data.questions || [];
+      countEl.textContent = questions.length;
+
+      if (questions.length === 0) {
+        listEl.innerHTML = `<p class="muted">No questions saved yet.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = questions
+        .map(
+          (q, idx) => `
+          <div style="border-top:1px solid #e5e7eb;padding:12px 0;">
+            <div class="row-between">
+              <strong>${idx + 1}. <span class="badge" style="background:#eef2ff;color:#3730a3;margin:0 6px 0 0;">${escapeHtml(q.subject || "General")}</span>${escapeHtml(q.question)}</strong>
+              <button class="btn btn-danger" onclick="deleteQuestion('${escapeHtml(q.id)}')">Delete</button>
+            </div>
+            <div class="muted" style="margin-top:4px;">
+              ${q.options
+                .map((opt, i) => {
+                  const letter = String.fromCharCode(65 + i);
+                  return i === q.answerIndex
+                    ? `<strong style="color:#166534;">${letter}: ${escapeHtml(opt)} ✓</strong>`
+                    : `${letter}: ${escapeHtml(opt)}`;
+                })
+                .join(" &nbsp;|&nbsp; ")}
+            </div>
+          </div>`
+        )
+        .join("");
+    }
+
+    async function deleteQuestion(id) {
+      await fetch(`/api/admin/questions/${encodeURIComponent(id)}`, { method: "DELETE" });
+      loadQuestions();
+    }
+
+    function escapeHtml(text) {
+      return String(text)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    checkSession();
+  </script>
+</body>
+</html>

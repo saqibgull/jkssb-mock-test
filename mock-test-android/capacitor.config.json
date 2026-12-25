@@ -1,0 +1,6 @@
+{
+  "appId": "com.jkssb.mocktest",
+  "appName": "JKSSB Mock Test",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

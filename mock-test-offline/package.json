@@ -1,0 +1,29 @@
+{
+  "name": "jkssb-ahto-mock-test",
+  "productName": "JKSSB Mock Test",
+  "version": "1.0.0",
+  "description": "Offline JKSSB AHTO Mock Test Software (560 MCQs, Timer, -0.25 Negative Marking, Leaderboard)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.jkssb.mocktest",
+    "productName": "JKSSB Mock Test",
+    "files": [
+      "main.js",
+      "index.html",
+      "style.css",
+      "questions-data.js",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

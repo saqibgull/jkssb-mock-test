@@ -1,0 +1,7 @@
+node_modules/
+mock-test-offline/dist/
+mock-test-offline/node_modules/
+mock-test-android/node_modules/
+mock-test-android/android/
+.env
+*.log

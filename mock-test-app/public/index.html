@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mock Test - Student View</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Mock Test App</div>
+    <nav class="nav-links">
+      <a href="/" class="active">Take Test</a>
+      <a href="/admin">Admin (Upload Questions)</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <h1>Mock Test</h1>
+    <p class="subtitle">Answer the questions below and click Submit. Your score is checked on the backend server.</p>
+
+    <div id="app">Loading questions...</div>
+  </main>
+
+  <script>
+    const app = document.getElementById("app");
+    let availableTests = [];
+    let selectedSubject = "";
+    let selectedTopic = "__ALL__";
+    let studentName = "";
+    let negativeMarking = true;
+    let currentQuestions = [];
+    let timerInterval = null;
+    let remainingSeconds = 0;
+    let isSubmitting = false;
+
+    // Helper: stop any running countdown timer
+    function stopTimer() {
+      if (timerInterval !== null) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }
+
+    // Helper: turn seconds (like 125) into "02:05"
+    function formatTime(totalSeconds) {
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = totalSeconds % 60;
+      return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    // Step 1: Load list of available tests/subjects from the backend
+    async function loadTests() {
+      stopTimer();
+      isSubmitting = false;
+      app.innerHTML = "<div class='card'>Loading tests...</div>";
+      try {
+        const res = await fetch("/api/tests");
+        const data = await res.json();
+        availableTests = data.tests || [];
+
+        if (availableTests.length === 0) {
+          app.innerHTML = `
+            <div class="card">
+              <p>No tests uploaded yet.</p>
+              <a class="btn" href="/admin">Go to Admin to Add Questions</a>
+            </div>`;
+          return;
+        }
+
+        if (!selectedSubject || !availableTests.some((t) => t.name === selectedSubject)) {
+          selectedSubject = availableTests[0].name;
+        }
+
+        renderStartScreen();
+      } catch (err) {
+        app.innerHTML = `<div class="status-msg status-err">Could not load tests: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function buildTopicOptions(subjectName) {
+      const test = availableTests.find((t) => t.name === subjectName);
+      if (!test) return `<option value="__ALL__">All Topics</option>`;
+      const allOpt = `<option value="__ALL__" ${selectedTopic === "__ALL__" ? "selected" : ""}>All Topics (${test.count} questions)</option>`;
+      const topicOpts = (test.topics || [])
+        .map(
+          (tp) =>
+            `<option value="${escapeHtml(tp.name)}" ${selectedTopic === tp.name ? "selected" : ""}>${escapeHtml(tp.name)} (${tp.count} questions)</option>`
+        )
+        .join("");
+      return allOpt + topicOpts;
+    }
+
+    function renderStartScreen() {
+      const optionsHtml = availableTests
+        .map(
+          (t) =>
+            `<option value="${escapeHtml(t.name)}" ${t.name === selectedSubject ? "selected" : ""}>${escapeHtml(t.name)} (${t.count} questions)</option>`
+        )
+        .join("");
+
+      app.innerHTML = `
+        <div class="card">
+          <h2>Choose your mock test</h2>
+          <p class="muted">Pick a subject, optionally filter by a single topic, and set your time limit. When time hits <code>00:00</code>, your test will auto-submit.</p>
+
+          <label class="field-label" for="studentNameInput">Your Name (for Leaderboard)</label>
+          <input type="text" id="studentNameInput" placeholder="e.g., Aamir" value="${escapeHtml(studentName)}" />
+
+          <label class="field-label" for="subjectSelect">Test / Subject</label>
+          <select id="subjectSelect">${optionsHtml}</select>
+
+          <label class="field-label" for="topicSelect">Topic (optional filter)</label>
+          <select id="topicSelect">${buildTopicOptions(selectedSubject)}</select>
+
+          <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:0.92rem;cursor:pointer;">
+            <input type="checkbox" id="negMarkCheck" ${negativeMarking ? "checked" : ""} />
+            Enable JKSSB Negative Marking (<strong>+1</strong> right, <strong>-0.25</strong> wrong, <strong>0</strong> skipped)
+          </label>
+
+          <div class="start-row">
+            <label for="durationSelect" style="font-weight:600;">Time limit:</label>
+            <select id="durationSelect">
+              <option value="60">1 minute</option>
+              <option value="120" selected>2 minutes</option>
+              <option value="300">5 minutes</option>
+              <option value="600">10 minutes</option>
+              <option value="1800">30 minutes</option>
+              <option value="3600">60 minutes</option>
+            </select>
+            <button class="btn" id="startBtn">Start Test</button>
+          </div>
+        </div>
+        <div id="leaderboardBox"></div>
+      `;
+
+      const subjectSelect = document.getElementById("subjectSelect");
+      const topicSelect = document.getElementById("topicSelect");
+
+      subjectSelect.addEventListener("change", () => {
+        selectedSubject = subjectSelect.value;
+        selectedTopic = "__ALL__";
+        topicSelect.innerHTML = buildTopicOptions(selectedSubject);
+      });
+
+      document.getElementById("startBtn").addEventListener("click", async () => {
+        studentName = document.getElementById("studentNameInput").value.trim();
+        negativeMarking = document.getElementById("negMarkCheck").checked;
+        selectedSubject = subjectSelect.value;
+        selectedTopic = topicSelect.value;
+        const seconds = Number(document.getElementById("durationSelect").value);
+        await startTest(selectedSubject, selectedTopic, seconds);
+      });
+
+      loadLeaderboard();
+    }
+
+    async function loadLeaderboard() {
+      const box = document.getElementById("leaderboardBox");
+      if (!box) return;
+      try {
+        const res = await fetch("/api/leaderboard");
+        const data = await res.json();
+        if (!data.leaderboard || data.leaderboard.length === 0) {
+          box.innerHTML = `<div class="card"><h2>Leaderboard &amp; Recent History</h2><p class="muted" style="margin:0;">No attempts yet. Finish a test to appear here!</p></div>`;
+          return;
+        }
+        const rows = (items) =>
+          items
+            .map((a, i) => {
+              const label = a.topic && a.topic !== "__ALL__" ? a.topic : a.subject;
+              const dateStr = new Date(a.createdAt).toLocaleString();
+              return `
+                <div style="border-top:1px solid #e5e7eb;padding:8px 0;display:flex;justify-content:space-between;gap:12px;font-size:0.9rem;">
+                  <div>
+                    <strong>#${i + 1} ${escapeHtml(a.studentName)}</strong>
+                    <div class="muted" style="font-size:0.8rem;">${escapeHtml(label)} &middot; ${dateStr}${a.negativeMarking ? " &middot; -0.25 mode" : ""}</div>
+                  </div>
+                  <div style="text-align:right;white-space:nowrap;">
+                    <strong>${a.marks} / ${a.total}</strong>
+                    <div class="muted" style="font-size:0.8rem;">${a.percentage}% (${a.correct}✓ ${a.wrong}✗ ${a.unanswered}–)</div>
+                  </div>
+                </div>`;
+            })
+            .join("");
+
+        box.innerHTML = `
+          <div class="card">
+            <h2>Top Scores (Leaderboard)</h2>
+            ${rows(data.leaderboard)}
+          </div>
+          <div class="card">
+            <h2>Recent Attempts (${data.totalAttempts})</h2>
+            ${rows(data.recent)}
+          </div>
+        `;
+      } catch {
+        // Ignore leaderboard load errors
+      }
+    }
+
+    // Step 2: Fetch ONLY the selected test/topic's questions (without answers)
+    async function startTest(subject, topic, durationSeconds) {
+      app.innerHTML = "<div class='card'>Loading questions...</div>";
+      try {
+        const params = new URLSearchParams({ subject, topic });
+        const res = await fetch(`/api/questions?${params.toString()}`);
+        const data = await res.json();
+        currentQuestions = data.questions || [];
+        if (currentQuestions.length === 0) {
+          app.innerHTML = `<div class="card"><p>No questions found for this selection.</p><button class="btn" id="backBtn">Back</button></div>`;
+          document.getElementById("backBtn").addEventListener("click", loadTests);
+          return;
+        }
+        renderForm(subject, topic, durationSeconds);
+      } catch (err) {
+        app.innerHTML = `<div class="status-msg status-err">Could not load questions: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderForm(subject, topic, durationSeconds) {
+      remainingSeconds = durationSeconds;
+      const activeLabel = topic && topic !== "__ALL__" ? topic : subject;
+
+      // Sticky timer bar at the top of the test
+      const timerBar = document.createElement("div");
+      timerBar.className = "timer-bar";
+      timerBar.innerHTML = `
+        <span style="font-weight:600;">${escapeHtml(activeLabel)} &middot; ${currentQuestions.length} Qs</span>
+        <span class="timer-display" id="timerDisplay">${formatTime(remainingSeconds)}</span>
+      `;
+
+      const form = document.createElement("form");
+      form.id = "testForm";
+
+      currentQuestions.forEach((q, idx) => {
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const optionsHtml = q.options
+          .map(
+            (opt, optIdx) => `
+            <label class="option-label">
+              <input type="radio" name="${escapeHtml(q.id)}" value="${optIdx}" />
+              <span>${String.fromCharCode(65 + optIdx)}. ${escapeHtml(opt)}</span>
+            </label>`
+          )
+          .join("");
+
+        card.innerHTML = `
+          <p class="question-title">${idx + 1}. ${escapeHtml(q.question)}</p>
+          ${optionsHtml}
+        `;
+        form.appendChild(card);
+      });
+
+      const submitBtn = document.createElement("button");
+      submitBtn.type = "submit";
+      submitBtn.className = "btn";
+      submitBtn.textContent = "Submit Test";
+      form.appendChild(submitBtn);
+
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        submitTest(false);
+      });
+
+      app.innerHTML = "";
+      app.appendChild(timerBar);
+      app.appendChild(form);
+
+      // Start counting down every 1000 milliseconds (1 second)
+      const timerDisplay = document.getElementById("timerDisplay");
+      timerInterval = setInterval(() => {
+        remainingSeconds--;
+        timerDisplay.textContent = formatTime(Math.max(remainingSeconds, 0));
+
+        // Turn red when 30 seconds or less remain
+        if (remainingSeconds <= 30) {
+          timerBar.classList.add("timer-warning");
+        }
+
+        // Auto-submit when time hits 00:00
+        if (remainingSeconds <= 0) {
+          stopTimer();
+          submitTest(true);
+        }
+      }, 1000);
+    }
+
+    async function submitTest(autoSubmitted) {
+      if (isSubmitting) return;
+      isSubmitting = true;
+      stopTimer();
+
+      const form = document.getElementById("testForm");
+      const answers = {};
+      if (form) {
+        const formData = new FormData(form);
+        for (const [questionId, selectedIndex] of formData.entries()) {
+          answers[questionId] = Number(selectedIndex);
+        }
+      }
+
+      const res = await fetch("/api/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentName,
+          negativeMarking,
+          subject: selectedSubject,
+          topic: selectedTopic,
+          answers,
+        }),
+      });
+
+      const data = await res.json();
+      renderResults(data, autoSubmitted);
+    }
+
+    function renderResults(data, autoSubmitted) {
+      const activeLabel = selectedTopic && selectedTopic !== "__ALL__" ? selectedTopic : selectedSubject;
+      const modeText = data.negativeMarking ? "JKSSB -0.25 negative marking" : "No negative marking";
+      const statusText = autoSubmitted
+        ? `Time's up! Auto-submitted · ${modeText}`
+        : `${escapeHtml(activeLabel)} · ${modeText}`;
+
+      const reviewCards = data.results
+        .map((item, idx) => {
+          const userPick =
+            item.selectedIndex >= 0
+              ? `${String.fromCharCode(65 + item.selectedIndex)}. ${escapeHtml(item.options[item.selectedIndex])}`
+              : "Not answered";
+          const correctPick = `${String.fromCharCode(65 + item.answerIndex)}. ${escapeHtml(item.options[item.answerIndex])}`;
+          const badgeClass = item.isCorrect ? "badge-ok" : item.isUnanswered ? "" : "badge-bad";
+          const badgeStyle = item.isUnanswered ? 'style="background:#e5e7eb;color:#374151;"' : "";
+          const badgeText = item.isCorrect ? "Correct (+1)" : item.isUnanswered ? "Skipped (0)" : `Wrong (${data.negativeMarking ? "-0.25" : "0"})`;
+
+          return `
+            <div class="card ${item.isCorrect ? "result-correct" : item.isUnanswered ? "" : "result-wrong"}">
+              <p class="question-title">
+                ${idx + 1}. ${escapeHtml(item.question)}
+                <span class="badge ${badgeClass}" ${badgeStyle}>${badgeText}</span>
+              </p>
+              <p style="margin:4px 0;"><strong>Your answer:</strong> ${userPick}</p>
+              <p style="margin:4px 0;"><strong>Correct answer:</strong> ${correctPick}</p>
+              ${item.explanation ? `<div class="explanation"><strong>Explanation:</strong> ${escapeHtml(item.explanation)}</div>` : ""}
+            </div>`;
+        })
+        .join("");
+
+      app.innerHTML = `
+        <div class="score-box">
+          <div class="score-number">${data.marks} / ${data.total} (${data.percentage}%)</div>
+          <p style="margin:6px 0;font-weight:600;">${data.correct} Correct &nbsp;&middot;&nbsp; ${data.wrong} Wrong &nbsp;&middot;&nbsp; ${data.unanswered} Skipped</p>
+          <p class="muted" style="margin:4px 0 14px;">${statusText}</p>
+          <button class="btn" id="retakeBtn">Choose / Retake Test</button>
+        </div>
+        ${reviewCards}
+      `;
+
+      document.getElementById("retakeBtn").addEventListener("click", loadTests);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function escapeHtml(text) {
+      return String(text)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    loadTests();
+  </script>
+</body>
+</html>
