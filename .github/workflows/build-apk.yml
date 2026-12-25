@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -52,3 +55,14 @@ jobs:
           name: JKSSB-Mock-Test-APK
           path: mock-test-android/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Copy APK with clean name
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/JKSSB-Mock-Test.apk
+
+      - name: Publish direct APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "JKSSB Mock Test APK (Latest)"
+          body: "Direct download for the offline JKSSB AHTO Mock Test Android app (560 MCQs, timer, -0.25 negative marking, leaderboard)."
+          files: mock-test-android/android/app/build/outputs/apk/debug/JKSSB-Mock-Test.apk
