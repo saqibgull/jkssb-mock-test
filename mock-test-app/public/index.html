@@ -199,6 +199,16 @@
       }
     }
 
+    // Helper: Fisher-Yates shuffle so every new test gets a fresh random order
+    function shuffleArray(items) {
+      const copy = [...items];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
     // Step 2: Fetch ONLY the selected test/topic's questions (without answers)
     async function startTest(subject, topic, durationSeconds) {
       app.innerHTML = "<div class='card'>Loading questions...</div>";
@@ -206,7 +216,7 @@
         const params = new URLSearchParams({ subject, topic });
         const res = await fetch(`/api/questions?${params.toString()}`);
         const data = await res.json();
-        currentQuestions = data.questions || [];
+        currentQuestions = shuffleArray(data.questions || []);
         if (currentQuestions.length === 0) {
           app.innerHTML = `<div class="card"><p>No questions found for this selection.</p><button class="btn" id="backBtn">Back</button></div>`;
           document.getElementById("backBtn").addEventListener("click", loadTests);

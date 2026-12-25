@@ -237,12 +237,23 @@
       });
     }
 
+    // Helper: Fisher-Yates shuffle so every new test gets a fresh random order
+    function shuffleArray(items) {
+      const copy = [...items];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
     function startTest(subject, topic, durationSeconds) {
-      currentQuestions = allQuestions.filter((q) => {
+      const filtered = allQuestions.filter((q) => {
         if (subject && subject !== "__ALL__" && q.subject !== subject) return false;
         if (topic && topic !== "__ALL__" && q.topic !== topic) return false;
         return true;
       });
+      currentQuestions = shuffleArray(filtered);
       if (currentQuestions.length === 0) {
         app.innerHTML = `<div class="card"><p>No questions found.</p><button class="btn" id="backBtn">Back</button></div>`;
         document.getElementById("backBtn").addEventListener("click", loadTests);
